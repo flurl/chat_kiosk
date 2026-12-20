@@ -118,6 +118,8 @@ QUICK_MESSAGES          = _cfg.get('quick_messages',          ['Yes', 'No', 'Per
 IDLE_NOTIFICATION_DELAY = _cfg.get('idle_notification_delay', 1)     # minutes of inactivity before showing new-message notification
 LED_PIN_1               = _cfg.get('led_pin_1',               5)     # BCM GPIO 5  (header pin 29) — notification LED 1
 LED_PIN_2               = _cfg.get('led_pin_2',               6)     # BCM GPIO 6  (header pin 31) — notification LED 2
+IDENTITY_STATUS_FILE    = Path(_cfg['identity_status_file']) if _cfg.get('identity_status_file') else None   # written by pothead's identity_guard plugin
+IDENTITY_WARNING        = _cfg.get('identity_warning',        'New phone? Messages from and to {names} are currently blocked.')
 LED_BLINK_INTERVAL      = _cfg.get('led_blink_interval',      10)    # seconds per half-cycle
 
 
@@ -133,6 +135,7 @@ C_SUBTEXT    = (0.86, 0.86, 0.88, 1)   # near-white — readable on any bubble
 C_INPUT_BG   = (0.16, 0.16, 0.20, 1)
 C_SEND_BTN   = (0.12, 0.52, 0.38, 1)   # matches sent-bubble teal
 C_PENDING    = (0.55, 0.30, 0.05, 1)   # pending bubble  — burnt orange
+C_WARNING    = (0.70, 0.16, 0.12, 1)   # blocked-contact banner  — red
 C_OVERLAY_BG = (0.00, 0.00, 0.00, 0.94)
 C_QUICK_HL   = (0.16, 0.52, 0.72, 1)   # quick-message selected  — steel blue
 C_IMG_LINK   = (0.65, 0.92, 1.00, 1)   # bright sky-blue, visible on both bubbles
@@ -206,6 +209,18 @@ def load_archive_file(path: Path, pending_edits: dict, pending_deletes: set) -> 
         result.append(msg)
 
     return result
+
+
+def load_blocked_names(path: Path) -> list[str]:
+    """Names of contacts blocked because their safety number changed."""
+    try:
+        blocked = json.loads(path.read_text(encoding='utf-8'))['blocked']
+        return [c.get('name') or c.get('number') or '?' for c in blocked.values()]
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, KeyError, AttributeError) as e:
+        print(f'[WARN] could not read {path}: {e}', file=sys.stderr)
+        return []
 
 
 def image_attachments(msg: dict) -> list[dict]:
@@ -779,6 +794,26 @@ class ChatScreen(BoxLayout):
             size=lambda w, v: setattr(_bg, 'size', v),
         )
 
+        # ── warning banner (height 0 while there is nothing to warn about) ──
+        self._warning = Label(
+            font_size=sp(22),
+            color=C_TEXT,
+            size_hint=(1, None),
+            height=0,
+            halign='center',
+            valign='middle',
+        )
+        with self._warning.canvas.before:
+            Color(*C_WARNING)
+            warn_bg = Rectangle()
+        self._warning.bind(
+            pos =lambda w, v: setattr(warn_bg, 'pos',  v),
+            size=lambda w, v: setattr(warn_bg, 'size', v),
+            width=lambda w, v: setattr(w, 'text_size', (v - dp(24), None)),
+            texture_size=lambda w, v: setattr(w, 'height', v[1] + dp(20) if w.text else 0),
+        )
+        self.add_widget(self._warning)
+
         # ── scrollable message list ─────────────────────────────────────────
         scroll = ScrollView(
             size_hint=(1, 1),
@@ -849,6 +884,11 @@ class ChatScreen(BoxLayout):
             valign='middle',
         )
         self.add_widget(legend)
+
+    def set_warning(self, text: str):
+        self._warning.text = text
+        if not text:
+            self._warning.height = 0
 
     def _on_scroll_y_change(self, _instance, value):
         if value >= 1.0 and self._on_scroll_top is not None:
@@ -982,6 +1022,8 @@ class ChatKioskApp(App):
         self._chat._input.bind(focus=self._on_input_focus)
         Clock.schedule_once(self._fill_screen, 0)
 
+        self._blocked_names: list[str] = []
+        self._update_identity_warning()
         Clock.schedule_interval(self._poll, POLL_INTERVAL)
         Window.bind(on_key_down=self._on_key_down)
         Window.bind(on_touch_down=self._on_window_touch)
@@ -1012,7 +1054,18 @@ class ChatKioskApp(App):
         self._pending[outfile] = bubble
 
     # ── file polling ────────────────────────────────────────────────────────
+    def _update_identity_warning(self):
+        if IDENTITY_STATUS_FILE is None:
+            return
+        names = load_blocked_names(IDENTITY_STATUS_FILE)
+        if names != self._blocked_names:
+            self._blocked_names = names
+            self._chat.set_warning(
+                IDENTITY_WARNING.replace('{names}', ', '.join(names)) if names else '')
+
     def _poll(self, _dt):
+        self._update_identity_warning()
+
         # Remove pending bubbles whose outbox files have been deleted
         for outfile in list(self._pending.keys()):
             if not outfile.exists():

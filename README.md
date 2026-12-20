@@ -17,6 +17,7 @@ Reads messages from a Signal-format JSONL archive, watches for new ones in real 
 - Quick-message overlay (⚪ button) — pick a predefined reply with the rotary encoder and confirm
 - Idle new-message notification overlay after configurable inactivity period
 - Two GPIO LEDs blink in opposite phase while a new-message notification is active
+- Warning banner while a contact is blocked because their safety number changed (e.g. new phone)
 - Polls the JSONL archive every second for new messages
 
 ## Requirements
@@ -75,6 +76,8 @@ Copy `chat_kiosk.json.example` to `chat_kiosk.json` and edit it. `chat_kiosk.jso
 | `led_pin_1`              |          | `5`                            | BCM GPIO pin for notification LED 1 (header pin 29)           |
 | `led_pin_2`              |          | `6`                            | BCM GPIO pin for notification LED 2 (header pin 31)           |
 | `led_blink_interval`     |          | `10`                           | Seconds per half-cycle for the LED blink                      |
+| `identity_status_file`   |          | —                              | `status.json` of pothead's `identity_guard` plugin; enables the blocked-contact banner |
+| `identity_warning`       |          | `New phone? Messages from and to {names} are currently blocked.` | Banner text; `{names}` is replaced |
 
 LEDs are wired active-low (GPIO HIGH = LED off). `gpiozero` is used to drive them; if the library is unavailable the feature is silently disabled.
 
