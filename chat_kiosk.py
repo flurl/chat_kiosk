@@ -118,7 +118,10 @@ QUICK_MESSAGES          = _cfg.get('quick_messages',          ['Yes', 'No', 'Per
 IDLE_NOTIFICATION_DELAY = _cfg.get('idle_notification_delay', 1)     # minutes of inactivity before showing new-message notification
 LED_PIN_1               = _cfg.get('led_pin_1',               5)     # BCM GPIO 5  (header pin 29) — notification LED 1
 LED_PIN_2               = _cfg.get('led_pin_2',               6)     # BCM GPIO 6  (header pin 31) — notification LED 2
-IDENTITY_STATUS_FILE    = Path(_cfg['identity_status_file']) if _cfg.get('identity_status_file') else None   # written by pothead's identity_guard plugin
+# Written by pothead's identity_guard plugin. archive_dir is <pothead>/plugins/archiver/archives/<chat>,
+# so the plugins directory is three levels up.
+IDENTITY_STATUS_FILE    = Path(_cfg.get('identity_status_file',
+                                        ARCHIVE_DIR.parent.parent.parent / 'identity_guard' / 'status.json'))
 IDENTITY_WARNING        = _cfg.get('identity_warning',        'New phone? Messages from and to {names} are currently blocked.')
 LED_BLINK_INTERVAL      = _cfg.get('led_blink_interval',      10)    # seconds per half-cycle
 
@@ -1055,8 +1058,6 @@ class ChatKioskApp(App):
 
     # ── file polling ────────────────────────────────────────────────────────
     def _update_identity_warning(self):
-        if IDENTITY_STATUS_FILE is None:
-            return
         names = load_blocked_names(IDENTITY_STATUS_FILE)
         if names != self._blocked_names:
             self._blocked_names = names
